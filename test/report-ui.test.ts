@@ -62,6 +62,7 @@ test("report web handler serves the dashboard and metadata-only JSON", () => {
   assert.match(page.headers()["content-type"] ?? "", /text\/html/);
   assert.match(page.headers()["content-security-policy"] ?? "", /default-src 'none'/);
   assert.match(page.body(), /Media Guard/);
+  assert.match(page.body(), /Deduplicated/);
   assert.match(page.body(), new RegExp(REPORT_API_PATH));
 
   const api = responseCapture();

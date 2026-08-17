@@ -110,12 +110,14 @@ where the ref carries `attachmentId` (`sha256:<hex>` content address),
 
 - **M0 (complete):** ledger, planner, evidence notes, config,
   `llm/stream` wiring, emergency path, regression and fast-check invariants.
-- **M1 (complete):** sharp codec behind the ref interface
+- **M1 (implementation complete; live validation pending):** sharp codec behind the ref interface
   (`ctx.attachments.readImage` → WebP encode → `saveImage`), in-process variant
   cache keyed by source content address and target, and a real `optimize` mode.
+  Unit/integration seams are covered; the full-profile codec smoke test remains
+  a release gate and must not be inferred from the mocked attachment store.
 - **M2 (open):** upstream sanctioned-seam PR; vision-bridge coexistence
   matrix; optional DeepSeek-wire payload audit equivalent of the Pi Codex
-  audit; live-profile codec smoke test against a full DSH deployment.
+  audit.
 - **M3 (partly complete):** metadata-only report UI and JSON endpoint,
   marketplace-compatible manifest/disclosure, and `dsh-plugin` discovery.
   npm publication with provenance and curated-list submissions remain release
