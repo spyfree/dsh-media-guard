@@ -1,6 +1,6 @@
 {
   "name": "dsh-media-guard",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Deterministic aggregate media budgets and safe request projections for DeepSeek Harness (DSH)",
   "type": "module",
   "main": "./dist/index.js",
@@ -51,14 +51,37 @@
   },
   "homepage": "https://github.com/spyfree/dsh-media-guard#readme",
   "dsh": {
+    "plugin": true,
+    "kind": "server",
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
   },
+  "disclosure": {
+    "cloud": false,
+    "network": [],
+    "offlineMode": true,
+    "apiKeys": [],
+    "permissions": {
+      "network": [],
+      "filesystem": [
+        "Read source images and save compressed variants through the DSH attachment service"
+      ],
+      "environment": []
+    },
+    "jurisdiction": [],
+    "retention": "server"
+  },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.1-rc.1 <5",
     "@deepseek-ai/dsh-attachment": "^0.1.0-rc.2",
+    "@deepseek-ai/dsh-host-webserver": "^0.1.0-rc.7",
     "@deepseek-ai/dsh-llm": "^0.1.0-rc.2"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-host-webserver": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.6",
@@ -69,5 +92,8 @@
     "fast-check": "^4.3.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "sharp": "^0.35.3"
   }
 }

@@ -2,16 +2,17 @@
 
 Deterministic aggregate media budgets and safe request projections for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH).
 
-`dsh-media-guard` keeps multimodal sessions usable when individually valid images become unsafe in aggregate. DSH admits images per message, then re-sends every historical image on every model call with no aggregate ceiling, no compression, and no image-capable compaction — so multi-turn image sessions accumulate until the provider rejects the request. Before every agent-loop model call this plugin inventories the request's image attachment references, deduplicates them by content address, and replaces media that cannot fit the budget with factual text Evidence Notes. The durable session log and attachment store are never modified.
+`dsh-media-guard` keeps multimodal sessions usable when individually valid images become unsafe in aggregate. DSH admits images per message, then re-sends every historical image on every model call with no aggregate ceiling, no compression, and no image-capable compaction — so multi-turn image sessions accumulate until the provider rejects the request. Before every agent-loop model call this plugin inventories the request's image attachment references, compresses and deduplicates them by content address, and replaces media that still cannot fit the budget with factual text Evidence Notes. The durable session log and original attachment objects are never modified; successful compressed variants are added through DSH's immutable attachment store.
 
 This is the DSH port of [pi-media-guard](https://github.com/spyfree/pi-media-guard); the planner, fair-share math, evidence notes, and failure policy are shared line for line where the hosts allow.
 
-> **Alpha:** this line implements the ledger, planner, budget-driven externalization, and the `llm/stream` projection. The sharp-backed compression codec, report UI, and marketplace listing are next (see [DESIGN.md](DESIGN.md)). Validated against `@deepseek-ai/dsh-*` 0.1.0-rc.6 — DSH itself is a developer preview and its APIs may still move.
+> **Alpha:** this line implements the ledger, planner, sharp-backed compression, budget-driven externalization, the `llm/stream` projection, and a local report UI. The GitHub repository is marketplace-discoverable through the `dsh-plugin` topic. The core request path is validated against `@deepseek-ai/dsh-*` 0.1.0-rc.6; the optional report route follows the rc.7 `webServer` seam. DSH itself is a developer preview and its APIs may still move.
 
 ## How it works
 
 - Registers on the `llm/stream` waterfall and acts **only on agent-loop-built requests** (`isAgentLoopRequest`). Hand-built calls — vision bridges' VLM traffic, compaction, replay — pass through untouched, and so does the plugin's own projected re-dispatch, which terminates recursion.
-- Accounting is **zero-byte-cost**: DSH image blocks carry content-addressed attachment references (`sha256:…`) with exact byte sizes and dimensions, so the ledger, dedup, and budget math never read image data.
+- Accounting is **zero-byte-cost**: DSH image blocks carry content-addressed attachment references (`sha256:…`) with exact byte sizes and dimensions, so the ledger, dedup, and budget math never read image data. Only images selected for compression are read through `ctx.attachments`.
+- Oversized images are constrained with this package's own sharp dependency, encoded as WebP, and saved back through `ctx.attachments.saveImage`. Variants are cached by source content address and target, so duplicates and later matching requests reuse the same stored ref.
 - When the projection changes anything, a fresh request is dispatched via `ctx.llm.stream(...)` — the frozen loop-built request and the stored session are untouched; only the provider-bound view changes.
 - If the projection itself fails, an intentionally simpler emergency path strips every image leaf. The guard never silently falls back to sending the oversized original.
 
@@ -33,7 +34,7 @@ Installing straight from a git host (`dsh plugin --profile <name> add github:spy
 - Deduplicates identical images by their content address; later copies become duplicate notes.
 - Replaces overflow media leaves with deterministic Evidence Notes (hash, size, dimensions, origin, reason — no invented descriptions, no directives).
 - Preserves message count, order, roles, ids, sources, and tool-call/result pairing.
-- Emits a `media-guard/report` event after each guarded call; never logs or emits image bytes.
+- Emits a `media-guard/report` event after each guarded call and keeps a bounded, metadata-only in-memory history for the report UI; never logs or emits image bytes.
 
 The default budget is a safety policy, not a claim about any provider's maximum body size. Raise it per provider route with a `profiles` entry when your provider allows more.
 
@@ -64,12 +65,26 @@ fields it declares it wins on its route even when both are set.
 Modes:
 
 - `observe`: inventory and report only;
-- `optimize`: compress but do not externalize (equivalent to `observe` until a codec ships);
+- `optimize`: compress but do not externalize;
 - `protect`: compress, then externalize overflow media (default).
 
 `enabled: false` bypasses the guard entirely. Every config field is validated individually; an invalid value falls back to its protective default and is reported — a broken config can never widen a budget or switch the guard off.
 
 Unlike the Pi original there are no built-in provider profiles: DSH provider routes are deployment-defined, so every route gets the conservative default until you declare a profile for it.
+
+## Report UI
+
+When the profile includes DSH's Web server (the normal `web` profile), open:
+
+```text
+http://<your-dsh-host>:<port>/media-guard
+```
+
+The page shows process-lifetime totals and the 100 most recent guarded requests: pressure, image counts, serialized bytes, compression, externalization, and deduplication. It polls the read-only JSON endpoint at `/media-guard/api/reports` every two seconds. Both surfaces contain metadata only; report history is held in memory and resets when DSH restarts. In a headless profile the optional route is simply not registered, while the guard and `media-guard/report` event continue to work.
+
+## Marketplace discovery
+
+The package declares its DSH bundle, server-plugin kind, optional Web-server peer, and privacy disclosure in `package.json`. The GitHub repository carries the `dsh-plugin` topic used by DSH marketplace scanners; after a push, topic-based marketplaces normally refresh it on their next indexing cycle. No install script is used—the official profile package flow builds and registers `cordis.patch.yml`.
 
 ## Anonymous regression
 
@@ -79,7 +94,7 @@ The test suite reproduces the original four-image failure distribution:
 1.82 MB + 0.74 MB + 1.21 MB + 2.80 MB = 6,567,972 Base64 bytes
 ```
 
-Without a codec, `protect` brings the request under the default 2 MiB aggregate budget deterministically. With a deterministic codec, all four visual inputs remain available at 1,600,000 serialized bytes.
+Without a codec, `protect` brings the request under the default 2 MiB aggregate budget deterministically. The regression's deterministic codec keeps all four visual inputs available at 1,600,000 serialized bytes; the shipped sharp codec is separately tested against the same serialized-byte contract and always falls back to normal externalization when it cannot meet a target.
 
 ## Development
 
@@ -95,7 +110,7 @@ npm run build
 
 ## Security and privacy
 
-Plugins run with the user's full local permissions. Review code before installation. The plugin reads no image bytes, sends no telemetry, and never logs attachment contents, payloads, or credentials — reports and diagnostics carry metadata only.
+Plugins run with the user's full local permissions. Review code before installation. This plugin reads only compression candidates through DSH's verified attachment API, stores compressed variants through the same API, sends no telemetry, and never logs attachment contents, payloads, or credentials. Reports and diagnostics carry metadata only. Stored variants follow the attachment store's retention policy; the in-memory report history resets on restart.
 
 ## License
 

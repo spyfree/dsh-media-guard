@@ -22,6 +22,8 @@ import { resolveGuardConfig } from "./config.js";
 import type { GuardReport, GuardResult, MediaGuard } from "./domain.js";
 import { stripImageLeaves } from "./emergency.js";
 import { createMediaGuard } from "./media-guard.js";
+import { createReportHistory, installReportUi } from "./report-ui.js";
+import { createSharpImageCodec } from "./sharp-codec.js";
 import { formatReportSummary } from "./status.js";
 
 export type { Config, GuardConfigResolution, ResolvedGuardConfig } from "./config.js";
@@ -60,6 +62,18 @@ export {
   planMediaBudget,
   resolveMediaBudget,
 } from "./policy.js";
+export {
+  createReportHistory,
+  createReportWebHandler,
+  installReportUi,
+  REPORT_API_PATH,
+  REPORT_UI_PATH,
+  type ReportHistory,
+  type ReportSnapshot,
+  type ReportTotals,
+  type StoredGuardReport,
+} from "./report-ui.js";
+export { createSharpImageCodec, type ImageAttachmentStore } from "./sharp-codec.js";
 export { formatReportSummary } from "./status.js";
 
 declare module "@deepseek-ai/cordis" {
@@ -74,7 +88,7 @@ declare module "@deepseek-ai/cordis" {
 }
 
 export const name = "media-guard";
-export const inject = ["llm"];
+export const inject = ["llm", "attachments"];
 
 /** The context surface the listener actually uses, for embedding and tests. */
 export interface GuardContext {
@@ -87,7 +101,17 @@ function warn(message: string): void {
   console.warn(`[dsh-media-guard] ${message}`);
 }
 
-function emitReport(ctx: GuardContext, config: ResolvedGuardConfig, report: GuardReport): void {
+function emitReport(
+  ctx: GuardContext,
+  config: ResolvedGuardConfig,
+  report: GuardReport,
+  onReport: (report: GuardReport) => void,
+): void {
+  try {
+    onReport(report);
+  } catch {
+    // UI reporting must never break the request path.
+  }
   try {
     ctx.emit("media-guard/report", report);
   } catch {
@@ -136,6 +160,7 @@ export function createLlmStreamListener(
   ctx: GuardContext,
   guard: MediaGuard,
   config: ResolvedGuardConfig,
+  onReport: (report: GuardReport) => void = () => {},
 ): (
   options: GenerateOptions,
   next: () => AsyncIterable<StreamChunk>,
@@ -155,7 +180,7 @@ export function createLlmStreamListener(
         yield* emergencyStream(ctx, config, options, next, error);
         return;
       }
-      emitReport(ctx, config, result.report);
+      emitReport(ctx, config, result.report, onReport);
       if (result.messages === options.messages) {
         yield* next();
         return;
@@ -171,13 +196,17 @@ export function apply(ctx: Context, config: Config = {}): void {
   const resolution = resolveGuardConfig(config);
   for (const diagnostic of resolution.diagnostics) warn(`config: ${diagnostic}`);
   if (!resolution.config.enabled) return;
+  const reportHistory = createReportHistory();
+  installReportUi(ctx, reportHistory);
   const guard = createMediaGuard({
+    codec: createSharpImageCodec(ctx.attachments),
     compressionTimeoutMs: resolution.config.compressionTimeoutMs,
   });
   const listener = createLlmStreamListener(
     ctx as unknown as GuardContext,
     guard,
     resolution.config,
+    (report) => reportHistory.record(report),
   );
   ctx.on("llm/stream", listener);
 }

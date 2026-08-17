@@ -4,7 +4,7 @@ import type { GenerateOptions, StreamChunk } from "@deepseek-ai/dsh-llm";
 import { deepFreeze, markAgentLoopRequest } from "@deepseek-ai/dsh-llm";
 import { resolveGuardConfig } from "../src/config.js";
 import type { GuardReport } from "../src/domain.js";
-import { apply, createLlmStreamListener, type GuardContext } from "../src/index.js";
+import { apply, createLlmStreamListener, type GuardContext, inject } from "../src/index.js";
 import { createMediaGuard } from "../src/media-guard.js";
 import { decodedFor, image, ref, text, user } from "./helpers.js";
 
@@ -194,6 +194,7 @@ test("a projection failure without images passes through", async () => {
 
 test("apply registers the listener and enabled:false registers nothing", () => {
   const registrations: string[] = [];
+  const optionalInjections: string[][] = [];
   const applyContext = {
     on(event: string): () => void {
       registrations.push(event);
@@ -201,11 +202,19 @@ test("apply registers the listener and enabled:false registers nothing", () => {
     },
     emit() {},
     llm: { stream: () => (async function* () {})() },
+    attachments: {},
+    inject(deps: string[]) {
+      optionalInjections.push(deps);
+      return {};
+    },
   };
+  assert.deepEqual(inject, ["llm", "attachments"]);
   apply(applyContext as never, {});
   assert.deepEqual(registrations, ["llm/stream"]);
+  assert.deepEqual(optionalInjections, [["webServer"]]);
   apply(applyContext as never, { enabled: false });
   assert.deepEqual(registrations, ["llm/stream"]);
+  assert.deepEqual(optionalInjections, [["webServer"]]);
 });
 
 test("apply surfaces config diagnostics but stays protective", () => {
@@ -219,6 +228,10 @@ test("apply surfaces config diagnostics but stays protective", () => {
       },
       emit() {},
       llm: { stream: () => (async function* () {})() },
+      attachments: {},
+      inject() {
+        return {};
+      },
     };
     apply(applyContext as never, { mode: "yolo" } as never);
     assert.deepEqual(registrations, ["llm/stream"]);

@@ -261,10 +261,10 @@ export const DEFAULT_COMPRESSION_TIMEOUT_MS = 10_000;
 
 export interface CreateMediaGuardOptions {
   /**
-   * Optional compression codec. The alpha line ships none: without a codec
-   * the guard still deduplicates and externalizes deterministically, and
-   * `optimize` mode degrades to reporting. The sharp-backed attachment-store
-   * codec lands in the next milestone.
+   * Optional compression codec. The plugin entrypoint supplies the shipped
+   * sharp-backed attachment-store codec; embedders can substitute their own.
+   * Without a codec the guard still deduplicates and externalizes
+   * deterministically, and `optimize` mode degrades to reporting.
    */
   codec?: ImageCodec;
   /**

@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.1.0-alpha.0 (unreleased)
+## 0.1.0-alpha.1 (unreleased)
+
+- Ship the attachment-store-backed sharp codec: deterministic WebP quality and
+  dimension reduction, exact serialized-byte enforcement, bounded host saves,
+  and source/target variant caching.
+- Wire the codec into the plugin entrypoint, making `optimize` mode functional.
+- Add a metadata-only report dashboard at `/media-guard`, a read-only JSON
+  endpoint, a 100-entry recent history, and process-lifetime totals. The route
+  is optional and does not affect headless profiles.
+- Add marketplace plugin metadata, optional Web-server peer metadata, and a
+  machine-readable privacy/permissions disclosure.
+
+## 0.1.0-alpha.0
 
 Initial port of pi-media-guard to DeepSeek Harness.
 
@@ -17,6 +29,5 @@ Initial port of pi-media-guard to DeepSeek Harness.
 - `media-guard/report` event after each guarded call.
 - 53 tests: unit suites, the four-image 6,567,972-byte aggregate regression,
   and fast-check property invariants.
-- No compression codec yet: without one the guard deduplicates and
-  externalizes deterministically; the sharp-backed codec is the next
-  milestone.
+- No compression codec in this initial alpha: without one the guard
+  deduplicates and externalizes deterministically.
