@@ -14,7 +14,9 @@
  *
  * Env:
  *   OPENCODE_API_KEY   required, bearer key for the gateway
- *   OPENCODE_BASE_URL  optional, defaults to https://opencode.ai/zen/v1
+ *   OPENCODE_BASE_URL  optional, defaults to the OpenCode Go plan endpoint
+ *                      https://opencode.ai/zen/go/v1 (pay-as-you-go credits
+ *                      use https://opencode.ai/zen/v1 instead)
  *
  * The key is read from the environment only; it is never written to disk or
  * included in any output.
@@ -30,7 +32,7 @@ import { assistantToolCall, toolResult, user } from "../test/helpers.js";
 // The founding incident's Base64 sizes; decoded = serialized / 4 * 3.
 const ANONYMOUS_BASE64_LENGTHS = [1_820_000, 740_000, 1_210_000, 2_797_972] as const;
 
-const BASE_URL = process.env.OPENCODE_BASE_URL ?? "https://opencode.ai/zen/v1";
+const BASE_URL = process.env.OPENCODE_BASE_URL ?? "https://opencode.ai/zen/go/v1";
 const API_KEY = process.env.OPENCODE_API_KEY;
 const MODEL = argValue("--model") ?? "gpt-5.6-luna";
 const SKIP_RAW = process.argv.includes("--skip-raw");
