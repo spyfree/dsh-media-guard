@@ -1,5 +1,6 @@
 import type { GuardMode, MediaBudget, MediaBudgetOverride } from "./domain.js";
 import { DEFAULT_COMPRESSION_TIMEOUT_MS } from "./media-guard.js";
+import { DEFAULT_REPORT_POLL_INTERVAL_MS } from "./report-protocol.js";
 
 /** Plugin configuration accepted from the cordis layer (`config:` in a patch). */
 export interface Config {
@@ -15,6 +16,8 @@ export interface Config {
   compressionTimeoutMs?: number;
   /** `true` prints a one-line report summary to stderr after each projection. */
   log?: boolean;
+  /** Refresh cadence advertised to the browser home status row, in milliseconds. */
+  statusPollIntervalMs?: number;
 }
 
 export interface ResolvedGuardConfig {
@@ -24,6 +27,7 @@ export interface ResolvedGuardConfig {
   profiles: Record<string, MediaBudgetOverride>;
   compressionTimeoutMs: number;
   log: boolean;
+  statusPollIntervalMs: number;
 }
 
 export interface GuardConfigResolution {
@@ -38,6 +42,7 @@ const DEFAULT_CONFIG: ResolvedGuardConfig = Object.freeze({
   profiles: Object.freeze({}),
   compressionTimeoutMs: DEFAULT_COMPRESSION_TIMEOUT_MS,
   log: false,
+  statusPollIntervalMs: DEFAULT_REPORT_POLL_INTERVAL_MS,
 });
 
 const BUDGET_KEYS: readonly (keyof MediaBudget)[] = [
@@ -137,6 +142,12 @@ export function resolveGuardConfig(raw: unknown): GuardConfigResolution {
       case "log": {
         if (typeof value === "boolean") config.log = value;
         else diagnostics.push("log must be a boolean");
+        break;
+      }
+      case "statusPollIntervalMs": {
+        if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
+          config.statusPollIntervalMs = value;
+        } else diagnostics.push("statusPollIntervalMs must be a positive integer");
         break;
       }
       default:

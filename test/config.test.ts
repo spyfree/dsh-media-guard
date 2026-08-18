@@ -17,6 +17,7 @@ test("valid fields are accepted", () => {
     profiles: { "my-route": { maxMediaBlocks: 12 } },
     compressionTimeoutMs: 0,
     log: true,
+    statusPollIntervalMs: 5_000,
   });
   assert.deepEqual(diagnostics, []);
   assert.equal(config.mode, "observe");
@@ -24,6 +25,7 @@ test("valid fields are accepted", () => {
   assert.deepEqual(config.profiles, { "my-route": { maxMediaBlocks: 12 } });
   assert.equal(config.compressionTimeoutMs, 0);
   assert.equal(config.log, true);
+  assert.equal(config.statusPollIntervalMs, 5_000);
 });
 
 test("each invalid field falls back alone and never widens protection", () => {
@@ -67,4 +69,12 @@ test("fractional and negative budget values are rejected per field", () => {
 test("explicit enabled:false is the only way to bypass", () => {
   assert.equal(resolveGuardConfig({ enabled: false }).config.enabled, false);
   assert.equal(resolveGuardConfig({ enabled: 0 }).config.enabled, true);
+});
+
+test("status poll interval accepts only positive safe integers", () => {
+  const valid = resolveGuardConfig({ statusPollIntervalMs: 1_500 });
+  assert.equal(valid.config.statusPollIntervalMs, 1_500);
+  const invalid = resolveGuardConfig({ statusPollIntervalMs: 0 });
+  assert.equal(invalid.config.statusPollIntervalMs, 2_000);
+  assert.deepEqual(invalid.diagnostics, ["statusPollIntervalMs must be a positive integer"]);
 });

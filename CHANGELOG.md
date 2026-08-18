@@ -9,6 +9,13 @@
 - Add a metadata-only report dashboard at `/media-guard`, a read-only JSON
   endpoint, a 100-entry recent history, and process-lifetime totals. The route
   is optional and does not affect headless profiles.
+- Add the browser client half: the DSH home composer dock now shows a live,
+  metadata-only one-line status summary alongside the existing stats strip,
+  scoped to the active session; the detailed dashboard remains available as an
+  optional process-wide secondary view.
+- Keep a bounded per-session latest index so the home row does not lose its
+  current report when the shared detail ring advances; the configured refresh
+  cadence is advertised by the report API.
 - Add marketplace plugin metadata, optional Web-server peer metadata, and a
   machine-readable privacy/permissions disclosure.
 

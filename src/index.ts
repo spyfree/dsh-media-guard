@@ -22,7 +22,7 @@ import { resolveGuardConfig } from "./config.js";
 import type { GuardReport, GuardResult, MediaGuard } from "./domain.js";
 import { stripImageLeaves } from "./emergency.js";
 import { createMediaGuard } from "./media-guard.js";
-import { createReportHistory, installReportUi } from "./report-ui.js";
+import { createReportHistory, installReportUi, type SessionId } from "./report-ui.js";
 import { createSharpImageCodec } from "./sharp-codec.js";
 import { formatReportSummary } from "./status.js";
 
@@ -71,6 +71,7 @@ export {
   type ReportHistory,
   type ReportSnapshot,
   type ReportTotals,
+  type SessionId,
   type StoredGuardReport,
 } from "./report-ui.js";
 export { createSharpImageCodec, type ImageAttachmentStore } from "./sharp-codec.js";
@@ -105,10 +106,11 @@ function emitReport(
   ctx: GuardContext,
   config: ResolvedGuardConfig,
   report: GuardReport,
-  onReport: (report: GuardReport) => void,
+  onReport: (report: GuardReport, sessionId?: SessionId) => void,
+  sessionId?: SessionId,
 ): void {
   try {
-    onReport(report);
+    onReport(report, sessionId);
   } catch {
     // UI reporting must never break the request path.
   }
@@ -160,7 +162,7 @@ export function createLlmStreamListener(
   ctx: GuardContext,
   guard: MediaGuard,
   config: ResolvedGuardConfig,
-  onReport: (report: GuardReport) => void = () => {},
+  onReport: (report: GuardReport, sessionId?: SessionId) => void = () => {},
 ): (
   options: GenerateOptions,
   next: () => AsyncIterable<StreamChunk>,
@@ -180,7 +182,7 @@ export function createLlmStreamListener(
         yield* emergencyStream(ctx, config, options, next, error);
         return;
       }
-      emitReport(ctx, config, result.report, onReport);
+      emitReport(ctx, config, result.report, onReport, options.sessionId);
       if (result.messages === options.messages) {
         yield* next();
         return;
@@ -197,7 +199,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   for (const diagnostic of resolution.diagnostics) warn(`config: ${diagnostic}`);
   if (!resolution.config.enabled) return;
   const reportHistory = createReportHistory();
-  installReportUi(ctx, reportHistory);
+  installReportUi(ctx, reportHistory, resolution.config.statusPollIntervalMs);
   const guard = createMediaGuard({
     codec: createSharpImageCodec(ctx.attachments),
     compressionTimeoutMs: resolution.config.compressionTimeoutMs,
@@ -206,7 +208,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     ctx as unknown as GuardContext,
     guard,
     resolution.config,
-    (report) => reportHistory.record(report),
+    (report, sessionId) => reportHistory.record(report, sessionId),
   );
   ctx.on("llm/stream", listener);
 }

@@ -22,7 +22,7 @@ This is the DSH port of [pi-media-guard](https://github.com/spyfree/pi-media-gua
 dsh plugin --profile <name> add dsh-media-guard
 ```
 
-Restart the profile afterwards. The bundle inserts a `media-guard` row; no configuration is required for the defaults.
+Restart the profile afterwards. The bundle inserts a `media-guard` row into DSH's existing home composer status strip; no configuration is required for the defaults.
 
 Installing straight from a git host (`dsh plugin --profile <name> add github:spyfree/dsh-media-guard`) builds `dist/` via the package's self-contained `prepare` script; pnpm ≥ 10 will ask you to allowlist that build in the profile's `pnpm-workspace.yaml` on first install, exactly as DSH's packaging guide describes.
 
@@ -53,10 +53,11 @@ patch entry targeting the row id (the same form DSH's own bundles use):
       maxSerializedMediaBytes: 2097152
       maxDecodedMediaBytes: 1572864
       maxSerializedBytesPerImage: 524288
-    profiles:                # keyed by the request's provider route id
+    profiles:                  # keyed by the request's provider route id
       my-vision-gateway:
         maxSerializedMediaBytes: 12582912
         maxDecodedMediaBytes: 9437184
+    statusPollIntervalMs: 2000 # home-row refresh cadence
 ```
 
 A `profiles` entry is more specific than the top-level `budget`, so for the
@@ -74,13 +75,38 @@ Unlike the Pi original there are no built-in provider profiles: DSH provider rou
 
 ## Report UI
 
+The main DSH home page now carries a compact, live Media Guard row under the
+composer, in the same `conversation.composer.dock` strip as DSH's own stats
+line. It is scoped to the active session, refreshes from that session's
+metadata-only report endpoint, and shows the current pressure, images kept,
+serialized-media budget, compression, deduplication or externalization counts,
+and an `input over limit` marker when the original request crossed the budget.
+For example:
+
+```text
+media near limit now · 4/4 images kept · 1.5M/2.0M · 2 compressed · input over limit
+```
+
+This is the primary at-a-glance surface; it does not open a new page.
+
 When the profile includes DSH's Web server (the normal `web` profile), open:
 
 ```text
 http://<your-dsh-host>:<port>/media-guard
 ```
 
-The page shows process-lifetime totals and the 100 most recent guarded requests: pressure, image counts, serialized bytes, compression, externalization, and deduplication. It polls the read-only JSON endpoint at `/media-guard/api/reports` every two seconds. Both surfaces contain metadata only; report history is held in memory and resets when DSH restarts. In a headless profile the optional route is simply not registered, while the guard and `media-guard/report` event continue to work.
+The page is the detailed, optional view: it shows process-lifetime totals and
+the 100 most recent guarded requests. It polls the same read-only JSON endpoint
+at `/media-guard/api/reports` using the configured cadence. The home row adds the active
+session's `sessionId` query parameter; the detailed page deliberately leaves it
+off and therefore shows the process-wide history. Both surfaces contain
+metadata only; report history is held in memory and resets when DSH restarts.
+The home-row cadence is configured with `statusPollIntervalMs`; the API
+advertises the validated value to the browser bundle.
+Session-scoped latest summaries are retained for at most the most recent 100
+session identities; process-wide totals remain lifetime totals.
+In a headless profile the optional route is simply not registered, while the
+guard and `media-guard/report` event continue to work.
 
 ## Marketplace discovery
 

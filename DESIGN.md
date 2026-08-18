@@ -98,9 +98,14 @@ where the ref carries `attachmentId` (`sha256:<hex>` content address),
   sharp is this package's own dependency — core's copy belongs to
   `dsh-attachment-local` and pnpm does not expose it to plugins.
 - **Reporting stays event-driven.** `media-guard/report` carries the full
-  `GuardReport`; the shipped `/media-guard` surface records that same metadata
-  into a 100-entry in-memory ring and serves it through the optional Web
-  server. The guard pipeline does not depend on the UI.
+  `GuardReport`; the shipped host surface records that same metadata into a
+  100-entry in-memory ring and serves it through the optional Web server. The
+  browser half passes the active session id to the endpoint and registers a
+  compact one-line summary in DSH's existing `conversation.composer.dock` home
+  strip; the validated `statusPollIntervalMs` is advertised by the endpoint;
+  `/media-guard` remains the process-wide detailed optional page. The host
+  retains latest session summaries in a bounded identity index separate from
+  the 100-entry detail ring. The guard pipeline does not depend on the UI.
 - **Message rebuilding is path-aware.** DSH nests images inside tool-result
   blocks (recursively, per `contentHasImage`), so ledger locations are index
   paths and rebuilds preserve tool-result structure; changed messages are
@@ -118,10 +123,11 @@ where the ref carries `attachmentId` (`sha256:<hex>` content address),
 - **M2 (open):** upstream sanctioned-seam PR; vision-bridge coexistence
   matrix; optional DeepSeek-wire payload audit equivalent of the Pi Codex
   audit.
-- **M3 (partly complete):** metadata-only report UI and JSON endpoint,
-  marketplace-compatible manifest/disclosure, and `dsh-plugin` discovery.
-  npm publication with provenance and curated-list submissions remain release
-  operations rather than runtime implementation.
+- **M3 (implementation complete; publication pending):** metadata-only home
+  status row, detailed report UI and JSON endpoint, marketplace-compatible
+  manifest/disclosure, and `dsh-plugin` discovery. npm publication with
+  provenance and curated-list submissions remain release operations rather than
+  runtime implementation.
 
 ## 7. Compatibility risk
 
