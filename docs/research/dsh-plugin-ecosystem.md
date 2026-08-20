@@ -1,5 +1,7 @@
 # DSH(DeepSeek Harness)媒体守卫插件调研
 
+> **历史基线说明：** 本文记录 rc.5/rc.6 时点的原始调研，不再代表当前 DSH。自 0.1.0-rc.8 起，core 提供 `offloadRequestImages()`，官方 Pi AI 与 DeepSeek adapter 默认按 20 MiB Base64 图片总量从最旧图片开始移除。因此文中“整请求跨轮次无预算/无泄压阀”的判断已失效。当前定位与分层以仓库根目录的 [README](../../README.md) 和 [DESIGN](../../DESIGN.md) 为准：DSH core 负责准入与请求硬上限，Media Guard 负责压缩、去重、智能保留、Evidence Note、报告及第三方 adapter 覆盖。
+
 日期:2026-08-17。方法:对 `deepseek-ai/deepseek-harness` 源码(commit 47f94385,2026-08-13)逐条核验、
 npm registry 全量关键词排查、awesome-dsh-plugin 中英文全表扫描(1,116 插件)、生态规模数据核实,
 以及一轮以"推翻空白结论"为目标的对抗性复核。所有 `file:line` 引用均指 DSH monorepo 当时的 HEAD。

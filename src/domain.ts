@@ -76,6 +76,14 @@ export interface GuardEnvironment {
   budgetProfile?: string;
   profiles?: MediaBudgetProfiles;
   budget?: MediaBudgetOverride;
+  /**
+   * Downstream adapter ceiling for aggregate Base64 image bytes. The resolved
+   * guard budget is capped to this value so `protect` finishes before the DSH
+   * adapter's own oldest-first offload pass.
+   */
+  adapterMaxRequestImageBytes?: number;
+  /** Per-provider overrides for `adapterMaxRequestImageBytes`. */
+  adapterMaxRequestImageBytesByProvider?: Readonly<Record<string, number>>;
 }
 
 export interface ResolvedMediaBudget {
@@ -93,7 +101,7 @@ export interface GuardReport {
   mode: GuardMode;
   /** Pressure of the original request before compression or externalization. */
   pressure: PressureLevel;
-  /** Pressure of the request that will currently be sent to the provider. */
+  /** Pressure after Media Guard; an observe/optimize adapter may still offload. */
   currentPressure: PressureLevel;
   budget: MediaBudget;
   budgetProfile: string;

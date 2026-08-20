@@ -1,6 +1,6 @@
 /**
- * dsh-media-guard: deterministic aggregate media budgets and safe request
- * projections for DeepSeek Harness.
+ * dsh-media-guard: request image optimization, intelligent retention, and
+ * observability for DeepSeek Harness.
  *
  * The plugin listens on the `llm/stream` waterfall and acts ONLY on requests
  * assembled by the agent loop (`isAgentLoopRequest`). Hand-built calls —
@@ -26,8 +26,13 @@ import { createReportHistory, installReportUi, type SessionId } from "./report-u
 import { createSharpImageCodec } from "./sharp-codec.js";
 import { formatReportSummary } from "./status.js";
 
-export type { Config, GuardConfigResolution, ResolvedGuardConfig } from "./config.js";
-export { resolveGuardConfig } from "./config.js";
+export type {
+  Config,
+  GuardConfigResolution,
+  ProviderBudgetOverride,
+  ResolvedGuardConfig,
+} from "./config.js";
+export { DSH_DEFAULT_MAX_REQUEST_IMAGE_BYTES, resolveGuardConfig } from "./config.js";
 export type {
   BudgetDecision,
   BudgetPlan,
@@ -177,6 +182,8 @@ export function createLlmStreamListener(
           mode: config.mode,
           ...(config.budget !== undefined ? { budget: config.budget } : {}),
           profiles: config.profiles,
+          adapterMaxRequestImageBytes: config.adapterMaxRequestImageBytes,
+          adapterMaxRequestImageBytesByProvider: config.adapterMaxRequestImageBytesByProvider,
         });
       } catch (error) {
         yield* emergencyStream(ctx, config, options, next, error);

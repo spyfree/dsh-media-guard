@@ -1,12 +1,14 @@
 # dsh-media-guard
 
-Deterministic aggregate media budgets and safe request projections for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH).
+Request image optimization, intelligent retention, and observability for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH).
 
-`dsh-media-guard` keeps multimodal sessions usable when individually valid images become unsafe in aggregate. DSH admits images per message, then re-sends every historical image on every model call with no aggregate ceiling, no compression, and no image-capable compaction — so multi-turn image sessions accumulate until the provider rejects the request. Before every agent-loop model call this plugin inventories the request's image attachment references, compresses and deduplicates them by content address, and replaces media that still cannot fit the budget with factual text Evidence Notes. The durable session log and original attachment objects are never modified; successful compressed variants are added through DSH's immutable attachment store.
+`dsh-media-guard` optimizes the provider-bound image view before every agent-loop model call. It inventories attachment references, compresses oversized images, deduplicates by content address, preserves current-turn and user media first, and replaces media that still cannot fit with factual Evidence Notes. The durable session log and original attachments are never modified; compressed variants are added through DSH's immutable attachment store.
+
+DSH 0.1.0-rc.8 already supplies the baseline safety layer this plugin originally filled: attachment admission rejects unsafe per-image/per-message inputs, and `offloadRequestImages()` lets the official Pi AI and DeepSeek adapters cap aggregate Base64 image payload at 20 MiB by replacing the oldest images. Media Guard is therefore an **optimization, retention-policy, and observability layer**, not a claim that DSH lacks request-size protection. Its remaining advantages are compression instead of immediate removal, content-address deduplication, current-turn/source-aware retention, tighter configurable budgets, Evidence Notes, reporting, and uniform coverage of third-party adapters that do not call DSH's helper.
 
 This is the DSH port of [pi-media-guard](https://github.com/spyfree/pi-media-guard); the planner, fair-share math, evidence notes, and failure policy are shared line for line where the hosts allow.
 
-> **Alpha:** this line implements the ledger, planner, sharp-backed compression, budget-driven externalization, the `llm/stream` projection, and a local report UI. The GitHub repository is marketplace-discoverable through the `dsh-plugin` topic. The core request path is validated against `@deepseek-ai/dsh-*` 0.1.0-rc.6; the optional report route follows the rc.7 `webServer` seam. DSH itself is a developer preview and its APIs may still move.
+> **Alpha:** this line implements the ledger, planner, sharp-backed compression, budget-driven externalization, the `llm/stream` projection, and a local report UI. The request path, attachment API, client bundle, optional `webServer` seam, and coexistence with rc.8 `offloadRequestImages()` are tested against `@deepseek-ai/dsh-*` 0.1.0-rc.8. DSH itself is a developer preview and its APIs may still move.
 
 ## How it works
 
@@ -14,6 +16,7 @@ This is the DSH port of [pi-media-guard](https://github.com/spyfree/pi-media-gua
 - Accounting is **zero-byte-cost**: DSH image blocks carry content-addressed attachment references (`sha256:…`) with exact byte sizes and dimensions, so the ledger, dedup, and budget math never read image data. Only images selected for compression are read through `ctx.attachments`.
 - Oversized images are constrained with this package's own sharp dependency, encoded as WebP, and saved back through `ctx.attachments.saveImage`. Variants are cached by source content address and target, so duplicates and later matching requests reuse the same stored ref.
 - When the projection changes anything, a fresh request is dispatched via `ctx.llm.stream(...)` — the frozen loop-built request and the stored session are untouched; only the provider-bound view changes.
+- In `protect` mode, the serialized budget is capped to the mirrored adapter `maxRequestImageBytes`, so an official rc.8 adapter normally sees an already-safe request and does not perform a second, invisible oldest-first removal.
 - If the projection itself fails, an intentionally simpler emergency path strips every image leaf. The guard never silently falls back to sending the oversized original.
 
 ## Install
@@ -36,7 +39,7 @@ Installing straight from a git host (`dsh plugin --profile <name> add github:spy
 - Preserves message count, order, roles, ids, sources, and tool-call/result pairing.
 - Emits a `media-guard/report` event after each guarded call and keeps a bounded, metadata-only in-memory history for the report UI; never logs or emits image bytes.
 
-The default budget is a safety policy, not a claim about any provider's maximum body size. Raise it per provider route with a `profiles` entry when your provider allows more.
+The default budget is a conservative optimization policy, not a claim about any provider's maximum body size. It sits well below DSH's official-adapter default of 20 MiB, so Media Guard acts first and the core helper is normally a no-op. Raise it per route only together with the route's actual adapter ceiling.
 
 ## Configuration
 
@@ -53,21 +56,24 @@ patch entry targeting the row id (the same form DSH's own bundles use):
       maxSerializedMediaBytes: 2097152
       maxDecodedMediaBytes: 1572864
       maxSerializedBytesPerImage: 524288
+    adapterMaxRequestImageBytes: 20971520 # mirror adapter setting; rc.8 default
     profiles:                  # keyed by the request's provider route id
       my-vision-gateway:
         maxSerializedMediaBytes: 12582912
         maxDecodedMediaBytes: 9437184
+        adapterMaxRequestImageBytes: 12582912 # mirror this route's adapter
     statusPollIntervalMs: 2000 # home-row refresh cadence
 ```
 
-A `profiles` entry is more specific than the top-level `budget`, so for the
-fields it declares it wins on its route even when both are set.
+A `profiles` entry is more specific than the top-level `budget`, so for the fields it declares it wins on its route even when both are set. `adapterMaxRequestImageBytes` does **not** configure DSH's adapter; mirror the value from that adapter's route configuration. Media Guard caps its resolved `maxSerializedMediaBytes` to the matching global or route value. The global default is 20 MiB, matching the official rc.8 Pi AI and DeepSeek adapters. If an adapter is configured below that, mirror its lower value here; if a third-party adapter has a different bound, declare that route explicitly.
 
 Modes:
 
 - `observe`: inventory and report only;
 - `optimize`: compress but do not externalize;
 - `protect`: compress, then externalize overflow media (default).
+
+In `observe` and `optimize`, over-budget images deliberately remain after Media Guard, so an official adapter may still apply its own oldest-first offload. The report describes Media Guard's output, not that later adapter-only step. Use `protect` with a correctly mirrored ceiling when the UI must describe the final image selection. No plugin can introspect a deployment-defined adapter setting, which is why a non-default adapter ceiling must be mirrored in configuration.
 
 `enabled: false` bypasses the guard entirely. Every config field is validated individually; an invalid value falls back to its protective default and is reported — a broken config can never widen a budget or switch the guard off.
 

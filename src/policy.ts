@@ -32,13 +32,24 @@ export function resolveMediaBudget(environment: GuardEnvironment = {}): Resolved
   // The per-provider profile is more specific than the top-level budget
   // override, so it wins for the fields it declares (the Pi original's
   // 0.1.0-alpha.2 changelog records exactly this precedence bug).
+  const budget = {
+    ...DEFAULT_MEDIA_BUDGET,
+    ...builtIn,
+    ...environment.budget,
+    ...configured,
+  };
+  const adapterMaxRequestImageBytes = provider
+    ? (environment.adapterMaxRequestImageBytesByProvider?.[provider] ??
+      environment.adapterMaxRequestImageBytes)
+    : environment.adapterMaxRequestImageBytes;
+  if (adapterMaxRequestImageBytes !== undefined) {
+    budget.maxSerializedMediaBytes = Math.min(
+      budget.maxSerializedMediaBytes,
+      adapterMaxRequestImageBytes,
+    );
+  }
   return {
-    budget: {
-      ...DEFAULT_MEDIA_BUDGET,
-      ...builtIn,
-      ...environment.budget,
-      ...configured,
-    },
+    budget,
     profile:
       environment.budgetProfile ?? (provider && (builtIn || configured) ? provider : "default"),
   };

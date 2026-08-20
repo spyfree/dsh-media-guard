@@ -1,27 +1,19 @@
 # dsh-media-guard design
 
-Source-verified design notes for porting pi-media-guard's aggregate media
-budgets to DeepSeek Harness. The full ecosystem research (competitors,
-distribution channels, claim-by-claim verification against the DSH source)
-lives in [docs/research/dsh-plugin-ecosystem.md](docs/research/dsh-plugin-ecosystem.md);
-this file records the decisions the code implements. DSH references are
-against `deepseek-ai/deepseek-harness` @ 47f94385 (0.1.0-rc, 2026-08-13).
+Source-verified design notes for porting pi-media-guard's request-image optimizer to DeepSeek Harness. The original ecosystem research lives in [docs/research/dsh-plugin-ecosystem.md](docs/research/dsh-plugin-ecosystem.md); it is retained as a historical rc.5/rc.6 baseline and is superseded where this file says otherwise. Current DSH references are against `deepseek-ai/deepseek-harness` tag `dsh-v0.1.0-rc.8` (`141eb6fe`).
 
-## 1. The problem in DSH terms
+## 1. The rc.8 layering model
 
-- Admission is per message only: `ImageAttachmentLimits` caps bytes/pixels
-  per image and images/bytes per submitted message
-  (`packages/attachment/attachment-local/src/index.ts`), and rejection is the
-  only enforcement — nothing compresses.
-- Every historical image re-enters every request: the loop sends the full
-  derived history, and the pi-ai adapter's `toPiContextWithImages`
-  (`packages/llm/llm-pi-ai/src/context.ts:143`) re-reads and re-encodes each
-  image attachment per call, with no cache and no eviction.
-- The escape hatches are image-blind: compaction throws on image content and
-  the spill seam is text-only.
+DSH rc.8 owns baseline safety:
 
-So a multi-turn session accumulates media until the provider rejects the
-request, and nothing in core or the plugin ecosystem sheds that weight.
+- attachment admission rejects an image above 3.5 MiB, 40 million pixels, or 2000 px on either side, and rejects a submitted message above 20 images or 100 MiB by default;
+- `packages/llm/llm/src/content.ts` exports `offloadRequestImages()`;
+- the official Pi AI and DeepSeek adapters call that helper with a configurable `maxRequestImageBytes`, defaulting to 20 MiB of aggregate Base64 image payload;
+- the helper replaces oldest images with fixed text until the request fits.
+
+The old premise that DSH has no cross-turn aggregate request ceiling is therefore false as of rc.8. Media Guard does not replace those admission and adapter hard stops. It runs earlier and adds the policy DSH intentionally does not provide: compression/WebP variants, content-address deduplication, current-working-set and source-aware retention, stricter count/per-image/aggregate budgets, factual Evidence Notes, metadata-only reports, and a uniform `llm/stream` layer for third-party adapters that omit the core helper.
+
+The two layers normally do not remove twice. Media Guard's 2 MiB default is below DSH's 20 MiB adapter default. A configured Media Guard serialized budget is additionally capped to a mirrored `adapterMaxRequestImageBytes`; route-specific mirrors win. In `protect` mode this makes the downstream rc.8 offload pass a no-op. `observe` and `optimize` intentionally leave overflow in place, so their report is the Media Guard boundary, not a promise about a later adapter-only removal.
 
 ## 2. Hook choice: `llm/stream` short-circuit, no upstream PR
 
@@ -82,6 +74,9 @@ where the ref carries `attachmentId` (`sha256:<hex>` content address),
   through as the lesser evil; never silently send the oversized original;
 - modes observe/optimize/protect; per-field strict config that degrades
   toward defaults, never toward "off";
+- adapter-ceiling alignment: the default mirror is rc.8's 20 MiB and each
+  provider route can mirror a stricter or wider adapter setting; the mirror
+  caps the guard budget but never configures the adapter itself;
 - the four-image regression fixture (6,567,972 Base64 bytes) and the
   property-test invariants.
 
@@ -120,9 +115,10 @@ where the ref carries `attachmentId` (`sha256:<hex>` content address),
   cache keyed by source content address and target, and a real `optimize` mode.
   Unit/integration seams are covered; the full-profile codec smoke test remains
   a release gate and must not be inferred from the mocked attachment store.
-- **M2 (open):** upstream sanctioned-seam PR; vision-bridge coexistence
-  matrix; optional DeepSeek-wire payload audit equivalent of the Pi Codex
-  audit.
+- **M2 (partially complete):** rc.8 package/API compatibility and coexistence
+  with `offloadRequestImages()` are covered; upstream sanctioned-seam PR,
+  vision-bridge coexistence matrix, and optional DeepSeek-wire payload audit
+  remain open.
 - **M3 (implementation complete; publication pending):** metadata-only home
   status row, detailed report UI and JSON endpoint, marketplace-compatible
   manifest/disclosure, and `dsh-plugin` discovery. npm publication with
@@ -134,8 +130,13 @@ where the ref carries `attachmentId` (`sha256:<hex>` content address),
 DSH is a 0.1.0-rc developer preview and announces breaking changes. The
 whole host contact surface is: `Context.on/emit`, `ctx.llm.stream`,
 `isAgentLoopRequest`, `freezeMessage`, the `Message`/`ContentBlock` shapes,
-`ImageAttachmentRef`, `ctx.attachments`, and the optional rc.7 `webServer`
+`ImageAttachmentRef`, `ctx.attachments`, and the optional rc.8 `webServer`
 route registry — one adapter file's worth. The report route waits dynamically
 for the optional service, so headless profiles keep the same request path.
-Peer ranges pin to the verified rc line; widening them is a release decision,
-not a default.
+Peer ranges now start at the verified rc.8 line.
+
+DSH does not expose a provider-neutral route capability carrying the adapter's
+resolved `maxRequestImageBytes`, so Media Guard cannot discover a non-default
+value. Configuration mirrors it explicitly. A mismatch is observable in
+`observe`/`optimize` only after the adapter and cannot be included in Media
+Guard's report; `protect` plus a correct mirror avoids that blind second pass.

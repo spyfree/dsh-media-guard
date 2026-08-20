@@ -1,7 +1,17 @@
 # Changelog
 
-## 0.1.0-alpha.1 (unreleased)
+## 0.1.0-alpha.2 (2026-08-20)
 
+- Align runtime, client, attachment, and Web-server peers and tests with DSH
+  0.1.0-rc.8.
+- Reposition Media Guard above rc.8's built-in attachment admission and
+  `offloadRequestImages()` baseline: compression, content-address dedup,
+  intelligent retention, Evidence Notes, and observability remain plugin scope.
+- Cap each resolved serialized-media budget to a mirrored adapter
+  `maxRequestImageBytes` (20 MiB by default, configurable per route), preventing
+  an official adapter from silently applying a second removal after `protect`.
+- Add rc.8 coexistence tests proving protected output is a no-op to the core
+  oldest-first offload helper.
 - Ship the attachment-store-backed sharp codec: deterministic WebP quality and
   dimension reduction, exact serialized-byte enforcement, bounded host saves,
   and source/target variant caching.

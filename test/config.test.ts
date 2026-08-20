@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveGuardConfig } from "../src/config.js";
+import { DSH_DEFAULT_MAX_REQUEST_IMAGE_BYTES, resolveGuardConfig } from "../src/config.js";
 
 test("absent config resolves to protective defaults", () => {
   const { config, diagnostics } = resolveGuardConfig(undefined);
   assert.equal(config.enabled, true);
   assert.equal(config.mode, "protect");
   assert.deepEqual(config.profiles, {});
+  assert.equal(config.adapterMaxRequestImageBytes, DSH_DEFAULT_MAX_REQUEST_IMAGE_BYTES);
+  assert.deepEqual(config.adapterMaxRequestImageBytesByProvider, {});
   assert.deepEqual(diagnostics, []);
 });
 
@@ -14,7 +16,10 @@ test("valid fields are accepted", () => {
   const { config, diagnostics } = resolveGuardConfig({
     mode: "observe",
     budget: { maxSerializedMediaBytes: 4_194_304 },
-    profiles: { "my-route": { maxMediaBlocks: 12 } },
+    adapterMaxRequestImageBytes: 16_777_216,
+    profiles: {
+      "my-route": { maxMediaBlocks: 12, adapterMaxRequestImageBytes: 12_582_912 },
+    },
     compressionTimeoutMs: 0,
     log: true,
     statusPollIntervalMs: 5_000,
@@ -23,6 +28,10 @@ test("valid fields are accepted", () => {
   assert.equal(config.mode, "observe");
   assert.deepEqual(config.budget, { maxSerializedMediaBytes: 4_194_304 });
   assert.deepEqual(config.profiles, { "my-route": { maxMediaBlocks: 12 } });
+  assert.equal(config.adapterMaxRequestImageBytes, 16_777_216);
+  assert.deepEqual(config.adapterMaxRequestImageBytesByProvider, {
+    "my-route": 12_582_912,
+  });
   assert.equal(config.compressionTimeoutMs, 0);
   assert.equal(config.log, true);
   assert.equal(config.statusPollIntervalMs, 5_000);
@@ -69,6 +78,16 @@ test("fractional and negative budget values are rejected per field", () => {
 test("explicit enabled:false is the only way to bypass", () => {
   assert.equal(resolveGuardConfig({ enabled: false }).config.enabled, false);
   assert.equal(resolveGuardConfig({ enabled: 0 }).config.enabled, true);
+});
+
+test("adapter ceilings accept only positive safe integers", () => {
+  const invalid = resolveGuardConfig({
+    adapterMaxRequestImageBytes: 0,
+    profiles: { route: { adapterMaxRequestImageBytes: 1.5 } },
+  });
+  assert.equal(invalid.config.adapterMaxRequestImageBytes, DSH_DEFAULT_MAX_REQUEST_IMAGE_BYTES);
+  assert.deepEqual(invalid.config.adapterMaxRequestImageBytesByProvider, {});
+  assert.equal(invalid.diagnostics.length, 2);
 });
 
 test("status poll interval accepts only positive safe integers", () => {

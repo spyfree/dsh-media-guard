@@ -2,6 +2,14 @@ import type { GuardMode, MediaBudget, MediaBudgetOverride } from "./domain.js";
 import { DEFAULT_COMPRESSION_TIMEOUT_MS } from "./media-guard.js";
 import { DEFAULT_REPORT_POLL_INTERVAL_MS } from "./report-protocol.js";
 
+export const DSH_DEFAULT_MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024;
+
+/** A route budget plus the matching downstream adapter request ceiling. */
+export type ProviderBudgetOverride = MediaBudgetOverride & {
+  /** Mirrors the route's adapter setting; it does not configure the adapter. */
+  adapterMaxRequestImageBytes?: number;
+};
+
 /** Plugin configuration accepted from the cordis layer (`config:` in a patch). */
 export interface Config {
   /** `false` bypasses the guard entirely — no inventory, no projection. */
@@ -10,8 +18,14 @@ export interface Config {
   mode?: GuardMode;
   /** Overrides applied on top of the default budget for every provider. */
   budget?: MediaBudgetOverride;
-  /** Per-provider-route budget overrides keyed by `GenerateOptions.provider`. */
-  profiles?: Record<string, MediaBudgetOverride>;
+  /**
+   * Mirror of the downstream adapter's aggregate Base64 image ceiling. The
+   * guard's serialized budget is capped to it. Defaults to DSH rc.8's 20 MiB.
+   * This field does not configure the adapter itself.
+   */
+  adapterMaxRequestImageBytes?: number;
+  /** Per-provider-route budget and adapter-ceiling overrides. */
+  profiles?: Record<string, ProviderBudgetOverride>;
   /** Upper bound per image compression attempt; non-positive disables the timeout. */
   compressionTimeoutMs?: number;
   /** `true` prints a one-line report summary to stderr after each projection. */
@@ -25,6 +39,8 @@ export interface ResolvedGuardConfig {
   mode: GuardMode;
   budget?: MediaBudgetOverride;
   profiles: Record<string, MediaBudgetOverride>;
+  adapterMaxRequestImageBytes: number;
+  adapterMaxRequestImageBytesByProvider: Record<string, number>;
   compressionTimeoutMs: number;
   log: boolean;
   statusPollIntervalMs: number;
@@ -40,6 +56,8 @@ const DEFAULT_CONFIG: ResolvedGuardConfig = Object.freeze({
   enabled: true,
   mode: "protect",
   profiles: Object.freeze({}),
+  adapterMaxRequestImageBytes: DSH_DEFAULT_MAX_REQUEST_IMAGE_BYTES,
+  adapterMaxRequestImageBytesByProvider: Object.freeze({}),
   compressionTimeoutMs: DEFAULT_COMPRESSION_TIMEOUT_MS,
   log: false,
   statusPollIntervalMs: DEFAULT_REPORT_POLL_INTERVAL_MS,
@@ -60,17 +78,33 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function parsePositiveByteCeiling(
+  value: unknown,
+  where: string,
+  diagnostics: string[],
+): number | undefined {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
+  diagnostics.push(`${where} must be a positive integer`);
+  return undefined;
+}
+
 function parseBudgetOverride(
   value: unknown,
   where: string,
   diagnostics: string[],
-): MediaBudgetOverride | undefined {
+  allowAdapterCeiling = false,
+): { budget?: MediaBudgetOverride; adapterMaxRequestImageBytes?: number } | undefined {
   if (!isPlainObject(value)) {
     diagnostics.push(`${where} must be an object`);
     return undefined;
   }
   const override: Record<string, number> = {};
+  let adapterMaxRequestImageBytes: number | undefined;
   for (const [key, raw] of Object.entries(value)) {
+    if (allowAdapterCeiling && key === "adapterMaxRequestImageBytes") {
+      adapterMaxRequestImageBytes = parsePositiveByteCeiling(raw, `${where}.${key}`, diagnostics);
+      continue;
+    }
     if (!BUDGET_KEYS.includes(key as keyof MediaBudget)) {
       diagnostics.push(`${where}.${key} is not a budget field`);
       continue;
@@ -81,7 +115,12 @@ function parseBudgetOverride(
     }
     override[key] = raw;
   }
-  return Object.keys(override).length > 0 ? (override as MediaBudgetOverride) : undefined;
+  const budget = Object.keys(override).length > 0 ? (override as MediaBudgetOverride) : undefined;
+  if (budget === undefined && adapterMaxRequestImageBytes === undefined) return undefined;
+  return {
+    ...(budget === undefined ? {} : { budget }),
+    ...(adapterMaxRequestImageBytes === undefined ? {} : { adapterMaxRequestImageBytes }),
+  };
 }
 
 /**
@@ -99,7 +138,11 @@ export function resolveGuardConfig(raw: unknown): GuardConfigResolution {
     diagnostics.push("config must be an object; using defaults");
     return { config: { ...DEFAULT_CONFIG }, diagnostics };
   }
-  const config: ResolvedGuardConfig = { ...DEFAULT_CONFIG, profiles: {} };
+  const config: ResolvedGuardConfig = {
+    ...DEFAULT_CONFIG,
+    profiles: {},
+    adapterMaxRequestImageBytesByProvider: {},
+  };
   for (const [key, value] of Object.entries(raw)) {
     switch (key) {
       case "enabled": {
@@ -114,8 +157,13 @@ export function resolveGuardConfig(raw: unknown): GuardConfigResolution {
         break;
       }
       case "budget": {
-        const override = parseBudgetOverride(value, "budget", diagnostics);
-        if (override) config.budget = override;
+        const parsed = parseBudgetOverride(value, "budget", diagnostics);
+        if (parsed?.budget) config.budget = parsed.budget;
+        break;
+      }
+      case "adapterMaxRequestImageBytes": {
+        const ceiling = parsePositiveByteCeiling(value, key, diagnostics);
+        if (ceiling !== undefined) config.adapterMaxRequestImageBytes = ceiling;
         break;
       }
       case "profiles": {
@@ -128,8 +176,12 @@ export function resolveGuardConfig(raw: unknown): GuardConfigResolution {
             diagnostics.push(`profiles.${name} is not an allowed profile name`);
             continue;
           }
-          const override = parseBudgetOverride(profile, `profiles.${name}`, diagnostics);
-          if (override) config.profiles[name] = override;
+          const parsed = parseBudgetOverride(profile, `profiles.${name}`, diagnostics, true);
+          if (!parsed) continue;
+          config.profiles[name] = parsed.budget ?? {};
+          if (parsed.adapterMaxRequestImageBytes !== undefined) {
+            config.adapterMaxRequestImageBytesByProvider[name] = parsed.adapterMaxRequestImageBytes;
+          }
         }
         break;
       }

@@ -58,6 +58,23 @@ test("duplicates are externalized as duplicates, keeping the higher-priority cop
   assert.equal(plan.decisions[0]?.reason, "duplicate");
 });
 
+test("the serialized budget is capped to the matching DSH adapter ceiling", () => {
+  const global = resolveMediaBudget({
+    budget: { maxSerializedMediaBytes: 30_000_000 },
+    adapterMaxRequestImageBytes: 20_000_000,
+  });
+  assert.equal(global.budget.maxSerializedMediaBytes, 20_000_000);
+
+  const route = resolveMediaBudget({
+    provider: "strict-route",
+    budget: { maxSerializedMediaBytes: 30_000_000 },
+    profiles: { "strict-route": { maxSerializedMediaBytes: 24_000_000 } },
+    adapterMaxRequestImageBytes: 20_000_000,
+    adapterMaxRequestImageBytesByProvider: { "strict-route": 12_000_000 },
+  });
+  assert.equal(route.budget.maxSerializedMediaBytes, 12_000_000);
+});
+
 test("a single image over the per-image ceiling is rejected as per-image", () => {
   const oversized = ref(decodedFor(600_000), "big");
   const plan = planMediaBudget(buildMediaLedger([user(image(oversized))]), DEFAULT_MEDIA_BUDGET);
